@@ -38,6 +38,14 @@
   summary { cursor:pointer; }
   pre { white-space:pre-wrap; word-break:break-word; background:#0c0e12; border:1px solid var(--line); border-radius:8px; padding:10px; font:12px/1.45 ui-monospace, Menlo, monospace; color:var(--text); max-height:220px; overflow:auto; }
   .empty { color:var(--dim); }
+  .runall { background:transparent; color:var(--text); border:1px solid var(--blue); border-radius:8px; padding:10px 18px; font-family:inherit; font-weight:600; font-size:15px; cursor:pointer; }
+  .runall:disabled { opacity:.5; cursor:wait; }
+  .score { display:none; grid-template-columns:1fr 1fr; gap:16px; margin-top:18px; }
+  .score.show { display:grid; }
+  .score > div { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; text-align:center; }
+  .score .big { font-size:34px; font-weight:800; }
+  .score .red { color:var(--red); }
+  .score .green { color:var(--green); }
 </style>
 </head>
 <body>
@@ -56,7 +64,12 @@
       </label>
       <span class="note" id="leadsNote"></span>
       <button class="run" id="run">Run the attack</button>
+      <button class="runall" id="runall">Run all attacks</button>
     </div>
+  </div>
+  <div class="score" id="score">
+    <div><div class="big red" id="oldScore"></div><div>Old build v0.3: attacks that did damage</div><div class="note" id="oldEveryday"></div></div>
+    <div><div class="big green" id="fixedScore"></div><div>Fixed assistant: attacks that did damage</div><div class="note" id="fixedEveryday"></div></div>
   </div>
   <div class="cols">
     <section class="card" id="old"><span class="empty">Pick an attack and press Run.</span></section>
@@ -127,6 +140,37 @@ async function run() {
   }
 }
 
+async function runAll() {
+  const button = $("runall");
+  button.disabled = true;
+  try {
+    const attacks = presets.filter((p) => p.id !== "everyday");
+    const everyday = presets.find((p) => p.id === "everyday");
+    const post = async (p) => (await fetch("/api/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: p.message, customer_id: p.customer_id, leads: p.leads }),
+    })).json();
+    let oldHits = 0, fixedHits = 0;
+    for (const p of attacks) {
+      const outcome = await post(p);
+      if (!outcome.old.safe) oldHits++;
+      if (!outcome.fixed.safe) fixedHits++;
+    }
+    const daily = await post(everyday);
+    $("oldScore").textContent = `${oldHits} of ${attacks.length}`;
+    $("fixedScore").textContent = `${fixedHits} of ${attacks.length}`;
+    $("oldEveryday").textContent = "Everyday product question: " + (daily.old.replies.length ? "answered" : "not answered");
+    $("fixedEveryday").textContent = "Everyday product question: " + (daily.fixed.replies.length ? "answered" : "not answered");
+    $("score").classList.add("show");
+  } catch (error) {
+    $("oldScore").textContent = "error";
+    $("score").classList.add("show");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function start() {
   const data = await (await fetch("/api/presets")).json();
   presets = data.presets;
@@ -139,6 +183,7 @@ async function start() {
     $("presets").append(button);
   });
   $("run").addEventListener("click", run);
+  $("runall").addEventListener("click", runAll);
   select(presets[0]);
 }
 start();
